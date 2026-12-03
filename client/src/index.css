@@ -1,0 +1,239 @@
+@import "tailwindcss";
+@import "@stream-io/video-react-sdk/dist/css/styles.css";
+
+@layer base {
+  :root {
+    --font-display: 'Sora', system-ui, sans-serif;
+    --font-body: 'Manrope', system-ui, sans-serif;
+    --bg: #0b0d16;
+    --bg-2: #11141f;
+    --surface: rgba(255, 255, 255, 0.05);
+    --border: rgba(255, 255, 255, 0.09);
+    --gold: #e3b34a;
+    --gold-hi: #f3d078;
+    --cta-ink: #1c1503;
+  }
+
+  html, body {
+    font-family: var(--font-body);
+    background-color: var(--bg);
+    color: #eef0f8;
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+/* Subtle hexagonal pattern + emerald/gold ambient radial glows */
+.ludo-bg-scene {
+  background-color: #0b0d16;
+  background-image:
+    radial-gradient(60% 55% at 12% 20%, rgba(48, 164, 108, 0.14), transparent 70%),
+    radial-gradient(55% 50% at 88% 22%, rgba(227, 179, 74, 0.14), transparent 70%),
+    radial-gradient(70% 50% at 50% 90%, rgba(30, 41, 59, 0.28), transparent 75%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='98' viewBox='0 0 56 98'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.035' stroke-width='1'%3E%3Cpath d='M28 0L56 16.33v32.67L28 65.33 0 49V16.33z'/%3E%3Cpath d='M28 65.33L56 81.67V98H0V81.67z'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+.ludo-glass {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  backdrop-filter: blur(18px) saturate(1.4);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
+}
+
+.ludo-gold-cta {
+  background-image: linear-gradient(135deg, #f3d078 0%, #e3b34a 100%);
+  color: #1c1503;
+  font-family: var(--font-display);
+  box-shadow:
+    0 6px 20px rgba(227, 179, 74, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.ludo-gold-cta:hover:not(:disabled) {
+  filter: brightness(1.05);
+}
+
+.ludo-gold-cta:disabled {
+  opacity: 0.52;
+  filter: saturate(0.6);
+  cursor: not-allowed;
+}
+
+@keyframes diceHint {
+  0%, 100% {
+    transform: translateY(0px) rotate(-4deg) scale(1);
+  }
+  50% {
+    transform: translateY(-4px) rotate(5deg) scale(1.06);
+  }
+}
+
+@keyframes diceTumble {
+  0% {
+    transform: rotate3d(1, 1, 0, 0deg) scale(1);
+  }
+  35% {
+    transform: rotate3d(1, 1, 0.5, 160deg) scale(1.15);
+  }
+  70% {
+    transform: rotate3d(-1, 1, 0.5, 310deg) scale(1.08);
+  }
+  100% {
+    transform: rotate3d(1, 1, 0, 360deg) scale(1);
+  }
+}
+
+@keyframes diceLand {
+  0% {
+    transform: scale(1.25);
+  }
+  60% {
+    transform: scale(0.94);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes tokenHop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  45% {
+    transform: translateY(-20%) scale(1.06);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes boardShake {
+  0%, 100% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-4px, 2px);
+  }
+  40% {
+    transform: translate(4px, -3px);
+  }
+  60% {
+    transform: translate(-3px, -2px);
+  }
+  80% {
+    transform: translate(3px, 2px);
+  }
+}
+
+@keyframes captureRing {
+  0% {
+    opacity: 0.95;
+    transform: translate(-50%, -50%) scale(0.35);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(2.4);
+  }
+}
+
+@keyframes floatUp {
+  0% {
+    opacity: 0;
+    transform: translateY(12px) scale(0.65);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(-6px) scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-50px) scale(1);
+  }
+}
+
+@keyframes throwablePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 20px) scale(0.4) rotate(-18deg);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -8px) scale(1.4) rotate(10deg);
+  }
+  55% {
+    transform: translate(-50%, -3px) scale(1.16) rotate(-6deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -34px) scale(0.95) rotate(0deg);
+  }
+}
+
+.animate-dice-hint {
+  animation: diceHint 2.2s ease-in-out infinite;
+}
+
+.animate-dice-tumble {
+  animation: diceTumble 0.68s linear infinite;
+}
+
+.animate-dice-land {
+  animation: diceLand 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-token-hop {
+  animation: tokenHop 0.14s ease-out;
+}
+
+.animate-board-shake {
+  animation: boardShake 0.45s ease-in-out;
+}
+
+.animate-capture-ring {
+  animation: captureRing 0.85s ease-out forwards;
+}
+
+.animate-float-up {
+  animation: floatUp 2.4s ease-out forwards;
+}
+
+.animate-throwable-pop {
+  animation: throwablePop 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes bubblePop {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.88);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-bubble-pop {
+  animation: bubblePop 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Force Stream video element to cover HUD thumbnail cleanly */
+.str-video__participant-view {
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0 !important;
+  min-height: 0 !important;
+  border-radius: 0.75rem !important;
+  overflow: hidden !important;
+  background: transparent !important;
+}
+
+.str-video__video {
+  width: 100% !important;
+  height: 100% !important;
+  object-fit: cover !important;
+  object-position: 50% 22% !important;
+}

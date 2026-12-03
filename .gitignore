@@ -1,0 +1,16 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.netlify/
+.env
+.env.*
+!.env.example
+server/.env
+server/.env.*
+!server/.env.example
+client/.env
+client/.env.*
+!client/.env.example
+*.log
+.DS_Store
+Thumbs.db
