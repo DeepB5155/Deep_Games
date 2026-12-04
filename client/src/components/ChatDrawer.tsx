@@ -71,7 +71,7 @@ export function ChatDrawer({
   };
 
   return (
-    <div className="fixed bottom-3 right-3 z-50 flex flex-col items-end gap-2.5 sm:bottom-5 sm:right-5">
+    <div className="fixed bottom-3 left-3 z-50 flex flex-col items-start gap-2.5 sm:bottom-5 sm:left-5">
       {/* Tabbed, Keyboard-Safe Popover */}
       {open && (
         <div className="flex max-h-[65dvh] w-[330px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-3xl border border-white/10 bg-[#121521]/95 shadow-[0_18px_50px_rgba(0,0,0,0.68)] backdrop-blur-xl">

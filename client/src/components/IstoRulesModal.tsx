@@ -100,11 +100,17 @@ export function IstoRulesModal({ open, onClose }: IstoRulesModalProps) {
                 You must <span className="font-bold text-white">capture (cut) at least 1 opponent token</span> before entering the inner ring (<span className="rounded bg-white/10 px-1 py-0.5 text-[10px] font-bold">Cut 1</span> → <span className="rounded bg-[#30a46c]/20 px-1 py-0.5 text-[10px] font-bold text-[#4cc38a]">Open</span>).
               </li>
               <li>
+                <span className="font-bold text-white">Loop Until Cut:</span> Before your lock opens, kukdi that pass your entry square keep looping around the outer track for another round until you cut an opponent!
+              </li>
+              <li>
                 Capturing sends that token back to its <span className="font-bold text-white">×</span> start house and gives you a{' '}
                 <span className="font-semibold text-[#4cc38a]">Bonus Roll!</span> (Reaching Center ★ also gives a bonus roll.)
               </li>
               <li>
-                <span className="font-bold text-white">Safe Houses (×):</span> The 4 crossed starting squares are safe. All other outer and inner squares allow captures.
+                <span className="font-bold text-white">Safe Houses (×):</span> The 4 crossed starting squares are safe.
+              </li>
+              <li>
+                <span className="font-bold text-white">Safe Pairs (Jodi):</span> Having <span className="font-bold text-white">2 or more kukdi</span> of the same color on any square makes them safe — opponents can share the square without cutting. If one kukdi leaves and only <span className="font-bold text-white">1</span> remains, it can be cut on the next landing.
               </li>
             </ul>
           </section>

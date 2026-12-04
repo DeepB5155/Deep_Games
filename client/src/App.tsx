@@ -31,6 +31,7 @@ import { useSound } from './hooks/useSound';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useLudoSocket } from './hooks/useSocket';
 import { useLocalLudo } from './hooks/useLocalLudo';
+import { getServerBaseUrl } from './lib/config';
 import { LudoBoard } from './components/LudoBoard';
 import { IstoBoard } from './components/IstoBoard';
 import { SnakesBoard } from './components/SnakesBoard';
@@ -97,6 +98,7 @@ export function App() {
     const initial = getInitialRoomFromUrl();
     return Array.from({ length: 6 }, (_, i) => initial[i] ?? '');
   });
+  const [hasInvitePrefill] = useState<boolean>(() => getInitialRoomFromUrl().length === 6);
   const codeInputsRef = useRef<(HTMLInputElement | null)[]>([]);
 
   const [gameType, setGameType] = useState<GameType>('ludo');
@@ -112,6 +114,21 @@ export function App() {
   const [copiedLink, setCopiedLink] = useState(false);
   const [activePickerColor, setActivePickerColor] = useState<PlayerColor | null>(null);
   const [showIstoRules, setShowIstoRules] = useState(false);
+  const [wakingServer, setWakingServer] = useState(false);
+
+  // Pre-warm sleeping backend (e.g. Render free tier cold start) & show helpful status after 3.5s
+  useEffect(() => {
+    if (socket.connected) {
+      setWakingServer(false);
+      return;
+    }
+    const baseUrl = getServerBaseUrl();
+    void fetch(`${baseUrl}/api/health`).catch(() => {});
+    const timer = setTimeout(() => {
+      setWakingServer(true);
+    }, 3500);
+    return () => clearTimeout(timer);
+  }, [socket.connected]);
 
   const joinCode = codeDigits.join('');
 
@@ -135,6 +152,10 @@ export function App() {
     }
     return gameState.players.find((p) => p.id === socket.playerId) ?? null;
   }, [gameState, isLocal, activeTurnPlayer, socket.playerId]);
+
+  // Each online player sees their own assigned color corner & HUD card at Bottom-Left
+  const perspectiveColor: PlayerColor =
+    (isLocal ? gameState?.players[0]?.color : me?.color) ?? 'red';
 
   useWakeLock(gameState?.phase === 'playing');
 
@@ -160,6 +181,7 @@ export function App() {
   const canRoll = Boolean(
     isMyTurn &&
       !rollingDice &&
+      (isLocal || !socket.rollPending) &&
       (gameState?.gameType === 'isto'
         ? (gameState.rollsLeft ?? (gameState.hasRolled ? 0 : 1)) > 0
         : !gameState?.hasRolled)
@@ -181,7 +203,7 @@ export function App() {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-      if ((e.code === 'Space' || e.key === 'Enter') && canRoll) {
+      if ((e.code === 'Space' || e.key === 'Enter') && canRoll && !e.repeat) {
         e.preventDefault();
         handleRollDice();
         return;
@@ -307,10 +329,18 @@ export function App() {
             <span className="flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1 text-xs font-semibold text-[#9aa0b5]">
               <span
                 className={`h-2 w-2 rounded-full ${
-                  socket.connected ? 'bg-[#30a46c]' : 'bg-[#e5484d]'
+                  socket.connected
+                    ? 'bg-[#30a46c]'
+                    : wakingServer
+                      ? 'animate-pulse bg-[#e3b34a]'
+                      : 'bg-[#e5484d]'
                 }`}
               />
-              {socket.connected ? 'Server Live' : 'Connecting...'}
+              {socket.connected
+                ? 'Server Live'
+                : wakingServer
+                  ? 'Waking server (~30-50s)...'
+                  : 'Connecting...'}
             </span>
           </div>
 
@@ -579,17 +609,35 @@ export function App() {
             >
               {socket.connected
                 ? `Create ${GAME_META[gameType].title} room`
-                : 'Connecting...'}
+                : wakingServer
+                  ? 'Waking up server (~30-50s)...'
+                  : 'Connecting...'}
             </button>
           </form>
 
           {/* 4. Join a Room Glass Card (6 segmented code boxes) */}
-          <form onSubmit={handleJoin} className="ludo-glass rounded-3xl p-6">
-            <h2 className="font-display text-xl font-bold text-[#eef0f8]">
-              Join a room
-            </h2>
+          <form
+            onSubmit={handleJoin}
+            className={`ludo-glass rounded-3xl p-6 ${
+              hasInvitePrefill && joinCode.length === 6
+                ? 'border-[#e3b34a]/70 shadow-[0_0_28px_-8px_rgba(227,179,74,0.55)]'
+                : ''
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display text-xl font-bold text-[#eef0f8]">
+                Join a room
+              </h2>
+              {hasInvitePrefill && joinCode.length === 6 && (
+                <span className="rounded-full border border-[#e3b34a]/45 bg-[#e3b34a]/15 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#f3d078]">
+                  Invite ready
+                </span>
+              )}
+            </div>
             <p className="mt-1 text-sm text-[#9aa0b5]">
-              Enter the 6-character code your friend shared (auto-loads Ludo, Isto, or Snakes).
+              {hasInvitePrefill && joinCode.length === 6
+                ? `Room ${joinCode} is pre-filled from your invite link — tap Join room to enter!`
+                : 'Enter the 6-character code your friend shared (auto-loads Ludo, Isto, or Snakes).'}
             </p>
 
             <div className="mt-4 grid grid-cols-6 gap-2 sm:gap-2.5">
@@ -782,6 +830,7 @@ export function App() {
                   position="top"
                   myId={me?.id ?? null}
                   myColor={me?.color ?? null}
+                  perspectiveColor={perspectiveColor}
                   rollingDice={false}
                   canRoll={false}
                   reactions={socket.reactions}
@@ -794,6 +843,7 @@ export function App() {
                   position="bottom"
                   myId={me?.id ?? null}
                   myColor={me?.color ?? null}
+                  perspectiveColor={perspectiveColor}
                   rollingDice={false}
                   canRoll={false}
                   reactions={socket.reactions}
@@ -927,6 +977,11 @@ export function App() {
                         {p ? (
                           <span className="text-sm font-semibold text-[#eef0f8]">
                             {p.name}{' '}
+                            {p.id === me?.id && (
+                              <span className="ml-1 rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-[#eef0f8]">
+                                YOU
+                              </span>
+                            )}
                             {p.isHost && (
                               <span className="ml-1 rounded bg-[#e3b34a]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#f3d078]">
                                 HOST
@@ -940,20 +995,32 @@ export function App() {
                           </span>
                         ) : (
                           <span className="text-xs italic text-[#9aa0b5]">
-                            Waiting for {palette.name} player...
+                            Open {palette.name} seat
                           </span>
                         )}
                       </div>
-                      {p?.isBot && me?.isHost && (
-                        <button
-                          type="button"
-                          onClick={() => socket.removeBot(p.color)}
-                          className="rounded p-1 text-[#9aa0b5] hover:bg-white/10 hover:text-[#f2555a]"
-                          title="Remove Bot"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {!p && me && !isLocal && (
+                          <button
+                            type="button"
+                            onClick={() => socket.selectColor(color)}
+                            style={{ borderColor: `${palette.hex}66`, color: palette.hex }}
+                            className="rounded-lg border bg-white/5 px-2.5 py-1 text-[11px] font-bold transition hover:bg-white/10"
+                          >
+                            Switch to {palette.name}
+                          </button>
+                        )}
+                        {p?.isBot && me?.isHost && (
+                          <button
+                            type="button"
+                            onClick={() => socket.removeBot(p.color)}
+                            className="rounded p-1 text-[#9aa0b5] hover:bg-white/10 hover:text-[#f2555a]"
+                            title="Remove Bot"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -983,6 +1050,7 @@ export function App() {
                 position="top"
                 myId={me?.id ?? null}
                 myColor={me?.color ?? null}
+                perspectiveColor={perspectiveColor}
                 rollingDice={rollingDice}
                 canRoll={canRoll}
                 reactions={socket.reactions}
@@ -1011,6 +1079,7 @@ export function App() {
                 <IstoBoard
                   gameState={gameState}
                   myColor={me?.color ?? null}
+                  perspectiveColor={perspectiveColor}
                   animatingToken={animatingToken}
                   captureEffect={captureEffect}
                   homeEffect={homeEffect}
@@ -1020,6 +1089,7 @@ export function App() {
                 <LudoBoard
                   gameState={gameState}
                   myColor={me?.color ?? null}
+                  perspectiveColor={perspectiveColor}
                   animatingToken={animatingToken}
                   captureEffect={captureEffect}
                   homeEffect={homeEffect}
@@ -1032,6 +1102,7 @@ export function App() {
                 position="bottom"
                 myId={me?.id ?? null}
                 myColor={me?.color ?? null}
+                perspectiveColor={perspectiveColor}
                 rollingDice={rollingDice}
                 canRoll={canRoll}
                 reactions={socket.reactions}

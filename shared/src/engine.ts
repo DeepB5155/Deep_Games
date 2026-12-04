@@ -263,9 +263,13 @@ export function getValidTokenIds(
     const unlocked = Boolean(player.hasCaptured);
     for (const token of player.tokens) {
       if (token.progress === ISTO_FINISH_PROGRESS) continue;
+      if (!unlocked) {
+        // While Cut 1 is locked, outer-track tokens loop continuously around the 16-square ring
+        valid.push(token.id);
+        continue;
+      }
       const target = token.progress + diceValue;
       if (target > ISTO_FINISH_PROGRESS) continue;
-      if (!unlocked && target > 15) continue;
       valid.push(token.id);
     }
     return valid;
@@ -608,14 +612,21 @@ export function applyTokenMove(
   }
 
   const fromProgress = token.progress;
-  let toProgress = fromProgress === -1 ? 0 : fromProgress + dice;
+  const isLockedIstoWrap =
+    gameType === 'isto' && !player.hasCaptured && fromProgress <= 15 && fromProgress + dice > 15;
+  let toProgress =
+    fromProgress === -1
+      ? 0
+      : gameType === 'isto'
+        ? getIstoNextProgress(fromProgress, dice, Boolean(player.hasCaptured))
+        : fromProgress + dice;
 
   const pathProgresses: number[] = [];
   if (fromProgress === -1) {
     pathProgresses.push(0);
   } else {
-    for (let step = fromProgress + 1; step <= toProgress; step++) {
-      pathProgresses.push(step);
+    for (let step = 1; step <= dice; step++) {
+      pathProgresses.push(isLockedIstoWrap ? (fromProgress + step) % 16 : fromProgress + step);
     }
   }
 
@@ -646,24 +657,21 @@ export function applyTokenMove(
     const landingOuterIdx = getIstoOuterIndex(player.color, toProgress);
     const landingInnerIdx = getIstoInnerIndex(player.color, toProgress);
 
-    if (landingOuterIdx !== null && !ISTO_SAFE_OUTER_INDICES.has(landingOuterIdx)) {
+    const captureTarget: { ring: 'outer' | 'inner'; idx: number } | null =
+      landingOuterIdx !== null && !ISTO_SAFE_OUTER_INDICES.has(landingOuterIdx)
+        ? { ring: 'outer', idx: landingOuterIdx }
+        : landingInnerIdx !== null
+          ? { ring: 'inner', idx: landingInnerIdx }
+          : null;
+
+    if (captureTarget) {
       for (const opp of state.players) {
         if (opp.color === player.color) continue;
-        for (const oppToken of opp.tokens) {
-          if (getIstoOuterIndex(opp.color, oppToken.progress) === landingOuterIdx) {
-            oppToken.progress = 0;
-            captured.push({ color: opp.color, tokenId: oppToken.id });
-          }
-        }
-      }
-    } else if (landingInnerIdx !== null) {
-      for (const opp of state.players) {
-        if (opp.color === player.color) continue;
-        for (const oppToken of opp.tokens) {
-          if (getIstoInnerIndex(opp.color, oppToken.progress) === landingInnerIdx) {
-            oppToken.progress = 0;
-            captured.push({ color: opp.color, tokenId: oppToken.id });
-          }
+        // Traditional Pair Safe (Jodi) rule: 2+ same-color tokens on a square cannot be captured
+        const oppOnSquare = getIstoTokensAtSameSquare(opp, captureTarget.ring, captureTarget.idx);
+        if (oppOnSquare.length === 1) {
+          oppOnSquare[0].progress = 0;
+          captured.push({ color: opp.color, tokenId: oppOnSquare[0].id });
         }
       }
     }
@@ -877,6 +885,25 @@ function isThreatenedTrackIndex(
 
 const ISTO_ROLL_DISTANCES = new Set<number>([1, 2, 3, 4, 8]);
 
+function getIstoNextProgress(progress: number, dice: number, unlocked: boolean): number {
+  if (!unlocked && progress <= 15) {
+    return (progress + dice) % 16;
+  }
+  return progress + dice;
+}
+
+function getIstoTokensAtSameSquare(
+  owner: PlayerState,
+  ring: 'outer' | 'inner',
+  squareIndex: number
+): TokenState[] {
+  return owner.tokens.filter((t) =>
+    ring === 'outer'
+      ? getIstoOuterIndex(owner.color, t.progress) === squareIndex
+      : getIstoInnerIndex(owner.color, t.progress) === squareIndex
+  );
+}
+
 function isThreatenedIstoSquare(
   state: GameState,
   myColor: PlayerColor,
@@ -891,7 +918,7 @@ function isThreatenedIstoSquare(
         const oppOuter = getIstoOuterIndex(opp.color, ot.progress);
         if (oppOuter === null) continue;
         const dist = (outerIdx - oppOuter + 16) % 16;
-        if (ISTO_ROLL_DISTANCES.has(dist) && ot.progress + dist <= 15) {
+        if (ISTO_ROLL_DISTANCES.has(dist) && (!opp.hasCaptured || ot.progress + dist <= 15)) {
           return true;
         }
       }
@@ -928,11 +955,13 @@ function scoreIstoBotTokenMove(
   if (!token) return -Infinity;
 
   const needsCapture = !player.hasCaptured;
-  const toProgress = token.progress + diceValue;
+  const toProgress = getIstoNextProgress(token.progress, diceValue, !needsCapture);
+  const wrappedOuter = needsCapture && token.progress <= 15 && token.progress + diceValue > 15;
   let score = 0;
 
   if (toProgress === ISTO_FINISH_PROGRESS) score += 550;
-  if (token.progress <= 15 && toProgress >= 16) score += 320;
+  if (!wrappedOuter && token.progress <= 15 && toProgress >= 16) score += 320;
+  if (wrappedOuter) score -= 25; // Slightly prefer keeping a ready gate token unless wrapping captures
 
   const targetOuter = getIstoOuterIndex(player.color, toProgress);
   const targetInner = getIstoInnerIndex(player.color, toProgress);
@@ -943,25 +972,30 @@ function scoreIstoBotTokenMove(
     } else {
       for (const opp of state.players) {
         if (opp.color === player.color) continue;
-        const hits = opp.tokens.some(
-          (ot) => getIstoOuterIndex(opp.color, ot.progress) === targetOuter
-        );
-        if (hits) score += needsCapture ? 950 : 600;
+        // Opponent pairs (2+) are safe; only single tokens can be captured
+        if (getIstoTokensAtSameSquare(opp, 'outer', targetOuter).length === 1) {
+          score += needsCapture ? 950 : 600;
+        }
       }
 
-      if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, toProgress)) {
+      const friendlyOnTarget = getIstoTokensAtSameSquare(player, 'outer', targetOuter).length;
+      if (friendlyOnTarget >= 1) {
+        score += 110; // Forming a safe pair protects both tokens
+      } else if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, toProgress)) {
         score -= 170;
       }
     }
   } else if (targetInner !== null) {
     for (const opp of state.players) {
       if (opp.color === player.color) continue;
-      const hits = opp.tokens.some(
-        (ot) => getIstoInnerIndex(opp.color, ot.progress) === targetInner
-      );
-      if (hits) score += 620;
+      if (getIstoTokensAtSameSquare(opp, 'inner', targetInner).length === 1) {
+        score += 620;
+      }
     }
-    if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, toProgress)) {
+    const friendlyOnTarget = getIstoTokensAtSameSquare(player, 'inner', targetInner).length;
+    if (friendlyOnTarget >= 1) {
+      score += 95;
+    } else if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, toProgress)) {
       score -= 140;
     }
   }
@@ -972,8 +1006,21 @@ function scoreIstoBotTokenMove(
   }
 
   const currOuter = getIstoOuterIndex(player.color, token.progress);
+  const currInner = getIstoInnerIndex(player.color, token.progress);
+  const currRingCount =
+    currOuter !== null
+      ? getIstoTokensAtSameSquare(player, 'outer', currOuter).length
+      : currInner !== null
+        ? getIstoTokensAtSameSquare(player, 'inner', currInner).length
+        : 1;
+
   if (currOuter !== null && ISTO_SAFE_OUTER_INDICES.has(currOuter)) {
     score -= difficulty === 'hard' ? 40 : 15;
+  } else if (currRingCount >= 2) {
+    // Breaking a safe pair leaves the remaining token exposed if threatened
+    if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, token.progress)) {
+      score -= 85;
+    }
   } else if (difficulty === 'hard' && isThreatenedIstoSquare(state, player.color, token.progress)) {
     score += 65;
   }

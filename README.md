@@ -134,10 +134,10 @@ Multiplayer **Ludo**, **Isto (4 Cowries)**, and **Snakes & Ladders** web app for
 3. Before clicking deploy (or right after under **Site configuration → Environment variables**), add:
    - `VITE_SERVER_URL` = `https://deep-games-server.onrender.com` *(your exact Render URL from Step 2, no trailing slash)*
 4. Deploy (or **Deploys → Trigger deploy** after saving `VITE_SERVER_URL`).
-5. Rename URL under **Site configuration → General → Site details → Change site name** → type `deep-games` → live at `https://deep-games.netlify.app`.
+5. Rename URL under **Site configuration → General → Site details → Change site name** → type `deep-games` → live at `https://deep-games3.netlify.app`.
 
 ### Step 4 — Lock Down CORS on Render
 1. Go back to **Render → `deep-games-server` → Environment**.
 2. Update `CLIENT_ORIGIN` to your exact Netlify HTTPS URL:
-   - `https://deep-games.netlify.app`
-3. Save (Render auto-restarts). Open `https://deep-games.netlify.app` on laptop & phone, allow camera/mic, and test Ludo, Isto, and Snakes & Ladders live!
+   - `https://deep-games3.netlify.app`
+3. Save (Render auto-restarts). Open `https://deep-games3.netlify.app` on laptop & phone, allow camera/mic, and test Ludo, Isto, and Snakes & Ladders live!

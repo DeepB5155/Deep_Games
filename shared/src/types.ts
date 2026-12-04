@@ -131,6 +131,7 @@ export interface ClientToServerEvents {
     cb: (res: { ok: true; roomCode: string; playerId: string; gameState: GameState } | { ok: false; error: string }) => void
   ) => void;
   update_settings: (payload: RoomSettingsPayload) => void;
+  select_color: (payload: { color: PlayerColor }) => void;
   add_bot: () => void;
   remove_bot: (payload: { color: PlayerColor }) => void;
   start_game: () => void;

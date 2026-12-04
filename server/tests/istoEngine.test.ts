@@ -116,17 +116,27 @@ describe('Isto Engine & Room Support', () => {
     });
     startGame(state);
 
-    // Red token 0 sits at progress 15 (waiting to enter inner), tokens 1..3 at progress 0
-    state.players[0].tokens[0].progress = 15;
+    // Red token 0 sits at progress 14 (before entry turn), tokens 1..3 at progress 0
+    state.players[0].tokens[0].progress = 14;
     // Yellow token 0 sits at Yellow's progress 11 -> outerIdx (8+11)%16 = 3 = Red's progress 3
     state.players[1].tokens[0].progress = 11;
 
-    // Without capture, token 0 cannot enter inner ring (>15)
+    // Without capture, token 0 CAN move past 15 — it wraps around the outer loop (second round) instead of entering inner ring!
     const roll3 = applyDiceRoll(state, 3);
-    expect(roll3.validTokenIds).not.toContain(0);
-    expect(roll3.validTokenIds).toEqual([1, 2, 3]);
+    expect(roll3.validTokenIds).toEqual([0, 1, 2, 3]);
 
-    // Move Red token 1 from 0 -> 3, capturing Yellow token 0
+    // Move Red token 0 from 14 -> +3 wraps to (14+3)%16 = 1 with outer hop path [15, 0, 1]
+    const wrapMove = applyTokenMove(state, 0);
+    expect(wrapMove.toProgress).toBe(1);
+    expect(wrapMove.pathProgresses).toEqual([15, 0, 1]);
+    expect(state.players[0].hasCaptured).toBe(false);
+
+    // Move Red token 1 from 0 -> 3 on Red's next turn, capturing Yellow token 0 and unlocking inner ring
+    state.currentTurnColor = 'red';
+    state.hasRolled = false;
+    state.pendingRolls = [];
+    state.rollsLeft = 1;
+    applyDiceRoll(state, 3);
     const moveCap = applyTokenMove(state, 1);
     expect(moveCap.captured).toEqual([{ color: 'yellow', tokenId: 0 }]);
     expect(state.players[1].tokens[0].progress).toBe(0); // Back to Yellow's X house
@@ -134,10 +144,11 @@ describe('Isto Engine & Room Support', () => {
     expect(moveCap.bonusRoll).toBe(true);
     expect(state.currentTurnColor).toBe('red');
 
-    // Now Red token 0 CAN enter the inner ring!
+    // Now Red token 2 at 15 CAN enter the inner ring (`15 -> 17`)!
+    state.players[0].tokens[2].progress = 15;
     const roll2 = applyDiceRoll(state, 2);
-    expect(roll2.validTokenIds).toContain(0);
-    const moveInner = applyTokenMove(state, 0);
+    expect(roll2.validTokenIds).toContain(2);
+    const moveInner = applyTokenMove(state, 2);
     expect(moveInner.toProgress).toBe(17);
   });
 
@@ -309,5 +320,72 @@ describe('Isto Engine & Room Support', () => {
     expect(state.currentTurnColor).toBe('yellow');
     expect(state.pendingRolls).toEqual([]);
     expect(state.rollsLeft).toBe(1);
+  });
+
+  it('protects same-color pairs (2+ kukdi) from capture and leaves single remaining kukdi cuttable if split', () => {
+    const p1 = makeIstoPlayer('p1', 'red', true);
+    const p2 = makeIstoPlayer('p2', 'green');
+    const p3 = makeIstoPlayer('p3', 'yellow');
+    const state = createInitialGameState('PAIR01', '3P', 'classic', [p1, p2, p3], {
+      gameType: 'isto',
+      diceMode: 'random',
+    });
+    startGame(state);
+
+    // Yellow places a pair (2 tokens) on outerIdx 3 (Red progress 3; Yellow progress 11)
+    state.players[2].tokens[0].progress = 11;
+    state.players[2].tokens[1].progress = 11;
+    state.players[0].tokens[0].progress = 1;
+
+    // Red lands on outerIdx 3 -> Yellow's pair is safe, Red shares without capturing or unlocking
+    applyDiceRoll(state, 2);
+    const shareMove = applyTokenMove(state, 0);
+    expect(shareMove.toProgress).toBe(3);
+    expect(shareMove.captured).toEqual([]);
+    expect(shareMove.bonusRoll).toBe(false);
+    expect(state.players[0].hasCaptured).toBe(false);
+    expect(state.players[2].tokens[0].progress).toBe(11);
+    expect(state.players[2].tokens[1].progress).toBe(11);
+
+    // Skip Green directly to Yellow's turn: BOTH paired Yellow tokens (0 and 1) stay valid to move!
+    state.currentTurnColor = 'yellow';
+    state.hasRolled = false;
+    state.pendingRolls = [];
+    state.rollsLeft = 1;
+    const yellowRoll = applyDiceRoll(state, 2);
+    expect(yellowRoll.validTokenIds).toContain(0);
+    expect(yellowRoll.validTokenIds).toContain(1);
+    const splitMove = applyTokenMove(state, 0);
+    expect(splitMove.toProgress).toBe(13);
+    expect(splitMove.captured).toEqual([]);
+    // Both remaining single tokens stay untouched when Yellow leaves
+    expect(state.players[0].tokens[0].progress).toBe(3);
+    expect(state.players[2].tokens[1].progress).toBe(11);
+
+    // Now Green lands on outerIdx 3 (Green outerOffset=12: progress 7 => (12+7)%16 = 3)
+    state.currentTurnColor = 'green';
+    state.hasRolled = false;
+    state.pendingRolls = [];
+    state.rollsLeft = 1;
+    state.players[1].tokens[0].progress = 5;
+    applyDiceRoll(state, 2);
+    const cutSingles = applyTokenMove(state, 0);
+    expect(cutSingles.captured).toEqual([
+      { color: 'red', tokenId: 0 },
+      { color: 'yellow', tokenId: 1 },
+    ]);
+    expect(state.players[0].tokens[0].progress).toBe(0);
+    expect(state.players[2].tokens[1].progress).toBe(0);
+
+    // Inner ring pair is also safe; bot picks single capture (token 1 -> outerIdx 13) over Yellow's inner pair (token 0 -> 16)
+    state.players[0].hasCaptured = true;
+    state.players[2].hasCaptured = true;
+    state.players[2].tokens[0].progress = 20; // innerIdx 0
+    state.players[2].tokens[1].progress = 20; // innerIdx 0 (safe pair)
+    state.players[1].tokens[0].progress = 1; // Green 1 -> outerIdx (12+1)%16 = 13 (single)
+    state.players[0].tokens[0].progress = 14; // +2 -> 16 (lands on Yellow's inner safe pair)
+    state.players[0].tokens[1].progress = 11; // +2 -> 13 (cuts Green single at outerIdx 13)
+
+    expect(chooseBestBotToken(state, state.players[0], 2, [0, 1], 'hard')).toBe(1);
   });
 });

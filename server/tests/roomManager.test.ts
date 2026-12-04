@@ -232,4 +232,46 @@ describe('RoomManager Handler Integration', () => {
     expect(afterState.players[0].missedTurns).toBe(0);
     expect(afterState.lastActionText).toContain('took control back');
   });
+
+  it('allows players to switch to open colors in the lobby and blocks taken seats', () => {
+    const { io, roomEvents } = createMockIO();
+    const manager = new RoomManager(io, () => {});
+
+    const host = new FakeSocket('sock-c1');
+    const guest = new FakeSocket('sock-c2');
+    manager.registerSocket(host as unknown as Parameters<RoomManager['registerSocket']>[0]);
+    manager.registerSocket(guest as unknown as Parameters<RoomManager['registerSocket']>[0]);
+
+    let roomCode = '';
+    host.trigger(
+      'create_room',
+      { name: 'Deep', sessionId: 'sc1', gameType: 'isto', mode: '4P', variant: 'classic' },
+      (res: { ok: boolean; roomCode?: string }) => {
+        if (res.ok && res.roomCode) roomCode = res.roomCode;
+      }
+    );
+    guest.trigger('join_room', { roomCode, name: 'Alex', sessionId: 'sc2' }, () => {});
+
+    // Host switches from red to free blue seat
+    host.trigger('select_color', { color: 'blue' });
+    let latest = roomEvents.filter((e) => e.event === 'room_updated').pop()?.payload as GameState;
+    const deep = latest.players.find((p) => p.sessionId === 'sc1');
+    expect(deep?.color).toBe('blue');
+    expect(deep?.tokens.every((t) => t.color === 'blue')).toBe(true);
+
+    // Guest tries to pick occupied blue -> gets error_toast
+    guest.trigger('select_color', { color: 'blue' });
+    expect(guest.emitted.some((e) => e.event === 'error_toast')).toBe(true);
+
+    // Guest picks free red seat (just vacated by Deep)
+    guest.trigger('select_color', { color: 'red' });
+    latest = roomEvents.filter((e) => e.event === 'room_updated').pop()?.payload as GameState;
+    expect(latest.players.find((p) => p.sessionId === 'sc2')?.color).toBe('red');
+
+    // Switching is ignored after game starts
+    host.trigger('start_game');
+    host.trigger('select_color', { color: 'yellow' });
+    const started = roomEvents.find((e) => e.event === 'game_started')?.payload as GameState;
+    expect(started.players.find((p) => p.sessionId === 'sc1')?.color).toBe('blue');
+  });
 });

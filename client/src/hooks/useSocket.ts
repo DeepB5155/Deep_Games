@@ -44,6 +44,10 @@ export function useLudoSocket(sounds: SoundCallbacks) {
   const [playerId, setPlayerId] = useState<string | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [rollingDice, setRollingDice] = useState(false);
+  const [rollPending, setRollPending] = useState(false);
+  const rollPendingRef = useRef(false);
+  const diceRollTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rollPendingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [speechBubbles, setSpeechBubbles] = useState<
     Partial<Record<PlayerColor, { id: string; text: string }>>
@@ -83,6 +87,20 @@ export function useLudoSocket(sounds: SoundCallbacks) {
     }, 3200);
   }, []);
 
+  const clearRollTimers = useCallback(() => {
+    if (diceRollTimeoutRef.current) {
+      clearTimeout(diceRollTimeoutRef.current);
+      diceRollTimeoutRef.current = null;
+    }
+    if (rollPendingTimeoutRef.current) {
+      clearTimeout(rollPendingTimeoutRef.current);
+      rollPendingTimeoutRef.current = null;
+    }
+    rollPendingRef.current = false;
+    setRollPending(false);
+    setRollingDice(false);
+  }, []);
+
   useEffect(() => {
     const serverUrl = getServerBaseUrl() || undefined;
     const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(serverUrl, {
@@ -105,22 +123,44 @@ export function useLudoSocket(sounds: SoundCallbacks) {
     };
 
     socket.on('connect', () => setConnected(true));
-    socket.on('disconnect', () => setConnected(false));
+    socket.on('disconnect', () => {
+      setConnected(false);
+      clearRollTimers();
+    });
 
     socket.on('room_updated', (state) => {
+      if (rollPendingTimeoutRef.current) {
+        clearTimeout(rollPendingTimeoutRef.current);
+        rollPendingTimeoutRef.current = null;
+      }
+      rollPendingRef.current = false;
+      setRollPending(false);
       setGameState(state);
     });
 
     socket.on('game_started', (state) => {
       clearMoveTimers();
+      clearRollTimers();
       setAnimatingToken(null);
       setGameState(state);
     });
 
     socket.on('dice_rolled', (payload) => {
+      if (diceRollTimeoutRef.current) {
+        clearTimeout(diceRollTimeoutRef.current);
+        diceRollTimeoutRef.current = null;
+      }
+      if (rollPendingTimeoutRef.current) {
+        clearTimeout(rollPendingTimeoutRef.current);
+        rollPendingTimeoutRef.current = null;
+      }
+      rollPendingRef.current = false;
+      setRollPending(false);
+
       soundsRef.current.playDice();
       setRollingDice(true);
-      setTimeout(() => {
+      diceRollTimeoutRef.current = setTimeout(() => {
+        diceRollTimeoutRef.current = null;
         setRollingDice(false);
         setGameState(payload.gameState);
         if (payload.threeSixesForfeit) {
@@ -255,6 +295,7 @@ export function useLudoSocket(sounds: SoundCallbacks) {
     });
 
     socket.on('turn_changed', ({ gameState: nextState, reason }) => {
+      clearRollTimers();
       setGameState(nextState);
       if (reason === 'bot_takeover') {
         showToast('AFK player replaced by Bot.');
@@ -263,6 +304,7 @@ export function useLudoSocket(sounds: SoundCallbacks) {
 
     socket.on('game_finished', (finalState) => {
       clearMoveTimers();
+      clearRollTimers();
       setAnimatingToken(null);
       setGameState(finalState);
       soundsRef.current.playWin();
@@ -300,9 +342,10 @@ export function useLudoSocket(sounds: SoundCallbacks) {
 
     return () => {
       clearMoveTimers();
+      clearRollTimers();
       socket.disconnect();
     };
-  }, [showToast]);
+  }, [clearRollTimers, showToast]);
 
   const createRoom = useCallback(
     (
@@ -353,10 +396,26 @@ export function useLudoSocket(sounds: SoundCallbacks) {
   );
 
   const leaveRoom = useCallback(() => {
+    clearRollTimers();
     socketRef.current?.emit('leave_room');
     setGameState(null);
     setPlayerId(null);
     setMessages([]);
+  }, [clearRollTimers]);
+
+  const rollDice = useCallback(() => {
+    if (rollPendingRef.current || !socketRef.current) return;
+    rollPendingRef.current = true;
+    setRollPending(true);
+    if (rollPendingTimeoutRef.current) {
+      clearTimeout(rollPendingTimeoutRef.current);
+    }
+    rollPendingTimeoutRef.current = setTimeout(() => {
+      rollPendingTimeoutRef.current = null;
+      rollPendingRef.current = false;
+      setRollPending(false);
+    }, 3500);
+    socketRef.current.emit('roll_dice');
   }, []);
 
   const selectRoll = useCallback((index: number) => {
@@ -377,6 +436,7 @@ export function useLudoSocket(sounds: SoundCallbacks) {
     playerId,
     gameState,
     rollingDice,
+    rollPending,
     animatingToken,
     captureEffect,
     homeEffect,
@@ -390,11 +450,12 @@ export function useLudoSocket(sounds: SoundCallbacks) {
     leaveRoom,
     updateSettings: (payload: RoomSettingsPayload) =>
       socketRef.current?.emit('update_settings', payload),
+    selectColor: (color: PlayerColor) => socketRef.current?.emit('select_color', { color }),
     addBot: () => socketRef.current?.emit('add_bot'),
     removeBot: (color: PlayerColor) => socketRef.current?.emit('remove_bot', { color }),
     startGame: () => socketRef.current?.emit('start_game'),
     playAgain: () => socketRef.current?.emit('play_again'),
-    rollDice: () => socketRef.current?.emit('roll_dice'),
+    rollDice,
     selectRoll,
     moveToken: (tokenId: number, rollIndex?: number) =>
       socketRef.current?.emit('move_token', { tokenId, rollIndex }),

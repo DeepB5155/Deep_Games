@@ -17,6 +17,7 @@ import {
   type PlayerState,
   type ReactionEvent,
 } from '@ludo/shared';
+import { getHudSeats } from '../lib/perspective';
 import { connectStreamCall, fetchStreamToken } from '../lib/stream';
 import { CowrieShells, Dice } from './Dice';
 
@@ -222,6 +223,7 @@ interface PlayerHudRowProps {
   position: 'top' | 'bottom';
   myId: string | null;
   myColor: PlayerColor | null;
+  perspectiveColor?: PlayerColor | null;
   rollingDice: boolean;
   canRoll: boolean;
   reactions: ReactionEvent[];
@@ -236,14 +238,15 @@ interface PlayerHudRowProps {
 }
 
 /**
- * Renders top (Red & Green) or bottom (Blue & Yellow) HUD cards directly aligned
- * to their board corners, embedding Stream Video + 3D Dice + avatar reaction popovers.
+ * Renders top or bottom corner HUD cards aligned to the local player's board perspective
+ * so the local player's card is always anchored at Bottom-Left.
  */
 export function PlayerHudRow({
   gameState,
   position,
   myId,
   myColor,
+  perspectiveColor,
   rollingDice,
   canRoll,
   reactions,
@@ -256,19 +259,17 @@ export function PlayerHudRow({
   onSelectRoll,
   onSendReaction,
 }: PlayerHudRowProps) {
-  const seatColors: PlayerColor[] =
-    position === 'top' ? ['red', 'green'] : ['blue', 'yellow'];
+  const seatColors = getHudSeats(perspectiveColor ?? myColor ?? 'red')[position];
+  const slotPlayers = seatColors.map(
+    (c) => gameState.players.find((p) => p.color === c) ?? null
+  );
 
-  const visiblePlayers = seatColors
-    .map((c) => gameState.players.find((p) => p.color === c))
-    .filter((p): p is PlayerState => Boolean(p));
-
-  if (visiblePlayers.length === 0) return null;
+  if (!slotPlayers[0] && !slotPlayers[1]) return null;
 
   if (media.mode === 'stream' && media.client && media.call) {
     return (
       <StreamHudList
-        players={visiblePlayers}
+        slotPlayers={slotPlayers}
         position={position}
         gameState={gameState}
         myId={myId}
@@ -289,38 +290,38 @@ export function PlayerHudRow({
   }
 
   return (
-    <div
-      className={`grid w-full max-w-[540px] gap-2 sm:gap-2.5 ${
-        visiblePlayers.length === 1 ? 'grid-cols-1 max-w-[280px]' : 'grid-cols-2'
-      }`}
-    >
-      {visiblePlayers.map((player) => (
-        <PlayerHudCard
-          key={player.id}
-          player={player}
-          position={position}
-          isSingleInRow={visiblePlayers.length === 1}
-          gameState={gameState}
-          isMe={player.id === myId}
-          myColor={myColor}
-          rollingDice={rollingDice}
-          canRoll={canRoll}
-          reactions={reactions.filter((r) => (r.targetColor ?? r.senderColor) === player.color)}
-          speechBubble={speechBubbles?.[player.color]}
-          pickerOpen={activePickerColor === player.color}
-          onTogglePicker={onTogglePicker}
-          isLocal={isLocal}
-          onRollDice={onRollDice}
-          onSelectRoll={onSelectRoll}
-          onSendReaction={onSendReaction}
-        />
-      ))}
+    <div className="grid w-full max-w-[540px] grid-cols-2 gap-2 sm:gap-2.5">
+      {slotPlayers.map((player, idx) =>
+        player ? (
+          <PlayerHudCard
+            key={player.id}
+            player={player}
+            position={position}
+            slotSide={idx === 1 ? 'right' : 'left'}
+            gameState={gameState}
+            isMe={player.id === myId}
+            myColor={myColor}
+            rollingDice={rollingDice}
+            canRoll={canRoll}
+            reactions={reactions.filter((r) => (r.targetColor ?? r.senderColor) === player.color)}
+            speechBubble={speechBubbles?.[player.color]}
+            pickerOpen={activePickerColor === player.color}
+            onTogglePicker={onTogglePicker}
+            isLocal={isLocal}
+            onRollDice={onRollDice}
+            onSelectRoll={onSelectRoll}
+            onSendReaction={onSendReaction}
+          />
+        ) : (
+          <div key={`empty-${position}-${idx}`} aria-hidden="true" />
+        )
+      )}
     </div>
   );
 }
 
 function StreamHudList({
-  players,
+  slotPlayers,
   position,
   gameState,
   myId,
@@ -337,7 +338,7 @@ function StreamHudList({
   onSelectRoll,
   onSendReaction,
 }: {
-  players: PlayerState[];
+  slotPlayers: (PlayerState | null)[];
   position: 'top' | 'bottom';
   gameState: GameState;
   myId: string | null;
@@ -358,19 +359,18 @@ function StreamHudList({
   const participants = useParticipants();
 
   return (
-    <div
-      className={`grid w-full max-w-[540px] gap-2 sm:gap-2.5 ${
-        players.length === 1 ? 'grid-cols-1 max-w-[280px]' : 'grid-cols-2'
-      }`}
-    >
-      {players.map((player) => {
+    <div className="grid w-full max-w-[540px] grid-cols-2 gap-2 sm:gap-2.5">
+      {slotPlayers.map((player, idx) => {
+        if (!player) {
+          return <div key={`empty-stream-${position}-${idx}`} aria-hidden="true" />;
+        }
         const participant = participants.find((pt) => pt.userId === player.sessionId);
         return (
           <PlayerHudCard
             key={player.id}
             player={player}
             position={position}
-            isSingleInRow={players.length === 1}
+            slotSide={idx === 1 ? 'right' : 'left'}
             gameState={gameState}
             isMe={player.id === myId}
             myColor={myColor}
@@ -405,7 +405,7 @@ function StreamHudList({
 function PlayerHudCard({
   player,
   position,
-  isSingleInRow,
+  slotSide,
   gameState,
   isMe,
   myColor,
@@ -423,7 +423,7 @@ function PlayerHudCard({
 }: {
   player: PlayerState;
   position: 'top' | 'bottom';
-  isSingleInRow: boolean;
+  slotSide: 'left' | 'right';
   gameState: GameState;
   isMe: boolean;
   myColor: PlayerColor | null;
@@ -443,7 +443,7 @@ function PlayerHudCard({
   const palette = COLOR_PALETTE[player.color];
   const isTurn = gameState.phase === 'playing' && gameState.currentTurnColor === player.color;
   const canReact = !isLocal && Boolean(onSendReaction) && player.color !== myColor;
-  const isRightSide = !isSingleInRow && (player.color === 'green' || player.color === 'yellow');
+  const isRightSide = slotSide === 'right';
 
   useEffect(() => {
     if (!pickerOpen) return;
@@ -787,11 +787,7 @@ function PlayerHudCard({
         <div
           onClick={(e) => e.stopPropagation()}
           className={`absolute z-40 w-48 max-w-[calc(100vw-24px)] rounded-2xl border border-white/15 bg-[#121521]/95 p-2.5 shadow-[0_18px_40px_rgba(0,0,0,0.78)] backdrop-blur-xl ${
-            isSingleInRow
-              ? 'left-1/2 -translate-x-1/2'
-              : isRightSide
-                ? 'right-0'
-                : 'left-0'
+            isRightSide ? 'right-0' : 'left-0'
           } ${position === 'top' ? 'top-full mt-2' : 'bottom-full mb-2'}`}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">

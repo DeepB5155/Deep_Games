@@ -10,10 +10,17 @@ import {
   type PlayerColor,
   type TokenState,
 } from '@ludo/shared';
+import {
+  getLudoRotationSteps,
+  rotateCoord,
+  rotateSvgBox,
+  rotateSvgPoint,
+} from '../lib/perspective';
 
 interface LudoBoardProps {
   gameState: GameState;
   myColor: PlayerColor | null;
+  perspectiveColor?: PlayerColor | null;
   animatingToken: { color: PlayerColor; tokenId: number; progress: number; hopKey: number } | null;
   captureEffect: { row: number; col: number; color: PlayerColor; key: number } | null;
   homeEffect: { color: PlayerColor; key: number } | null;
@@ -48,14 +55,32 @@ const LUXURY_SEAT_COLORS: Record<PlayerColor, { main: string; rim: string; soft:
   blue: { main: '#3c77e6', rim: '#2350ab', soft: '#d9e7fc' },
 };
 
+const BASE_CHEVRON_ANGLE: Record<PlayerColor, number> = {
+  red: 0,
+  green: 90,
+  yellow: 180,
+  blue: 270,
+};
+
+const CENTER_TRIANGLES: { color: PlayerColor; pts: [number, number][] }[] = [
+  { color: 'red', pts: [[6, 6], [7.5, 7.5], [6, 9]] },
+  { color: 'green', pts: [[6, 6], [9, 6], [7.5, 7.5]] },
+  { color: 'yellow', pts: [[9, 6], [9, 9], [7.5, 7.5]] },
+  { color: 'blue', pts: [[6, 9], [9, 9], [7.5, 7.5]] },
+];
+
 export function LudoBoard({
   gameState,
   myColor,
+  perspectiveColor,
   animatingToken,
   captureEffect,
   homeEffect,
   onMoveToken,
 }: LudoBoardProps) {
+  const rotSteps = getLudoRotationSteps(perspectiveColor ?? myColor ?? 'red');
+  const toView = (coord: { row: number; col: number }) => rotateCoord(coord, 15, rotSteps);
+
   const isMyTurn =
     gameState.phase === 'playing' &&
     myColor !== null &&
@@ -92,6 +117,8 @@ export function LudoBoard({
   const yardInnerBg = '#101524';
   const starGold = '#d6a438';
 
+  const rotatedCapture = captureEffect ? toView(captureEffect) : null;
+
   return (
     <div
       key={captureEffect ? `shake-${captureEffect.key}` : 'board-steady'}
@@ -111,6 +138,7 @@ export function LudoBoard({
 
           {/* Outer Track Cells */}
           {OUTER_TRACK.map((cell, idx) => {
+            const viewCell = toView(cell);
             const isStar = STAR_TRACK_INDICES.has(idx);
             const startMatch = START_CELLS.find(
               (s) => s.row === cell.row && s.col === cell.col
@@ -119,12 +147,15 @@ export function LudoBoard({
               (h) => h.row === cell.row && h.col === cell.col
             );
             const fill = startMatch ? LUXURY_SEAT_COLORS[startMatch.color].main : cellBg;
+            const chevronAngle = chevron
+              ? (BASE_CHEVRON_ANGLE[chevron.color] + rotSteps * 90) % 360
+              : 0;
 
             return (
               <g key={idx}>
                 <rect
-                  x={cell.col}
-                  y={cell.row}
+                  x={viewCell.col}
+                  y={viewCell.row}
                   width="1"
                   height="1"
                   fill={fill}
@@ -133,8 +164,8 @@ export function LudoBoard({
                 />
                 {startMatch && (
                   <text
-                    x={cell.col + 0.5}
-                    y={cell.row + 0.7}
+                    x={viewCell.col + 0.5}
+                    y={viewCell.row + 0.7}
                     textAnchor="middle"
                     fontSize="0.6"
                     fill="#ffffff"
@@ -144,8 +175,8 @@ export function LudoBoard({
                 )}
                 {isStar && !startMatch && (
                   <text
-                    x={cell.col + 0.5}
-                    y={cell.row + 0.7}
+                    x={viewCell.col + 0.5}
+                    y={viewCell.row + 0.7}
                     textAnchor="middle"
                     fontSize="0.6"
                     fill={starGold}
@@ -155,19 +186,19 @@ export function LudoBoard({
                 )}
                 {chevron && (
                   <text
-                    x={cell.col + 0.5}
-                    y={cell.row + 0.67}
+                    x={viewCell.col + 0.5}
+                    y={viewCell.row + 0.67}
                     textAnchor="middle"
                     fontSize="0.52"
                     fontWeight="700"
                     fill={LUXURY_SEAT_COLORS[chevron.color].main}
                     transform={
-                      chevron.color === 'green' || chevron.color === 'blue'
-                        ? `rotate(${chevron.color === 'green' ? 90 : -90}, ${cell.col + 0.5}, ${cell.row + 0.5})`
+                      chevronAngle !== 0
+                        ? `rotate(${chevronAngle}, ${viewCell.col + 0.5}, ${viewCell.row + 0.5})`
                         : undefined
                     }
                   >
-                    {chevron.symbol}
+                    »
                   </text>
                 )}
               </g>
@@ -176,23 +207,27 @@ export function LudoBoard({
 
           {/* Colored 5-Cell Home Columns */}
           {ALL_COLORS.map((color) =>
-            HOME_COLUMNS[color].slice(0, 5).map((cell, idx) => (
-              <rect
-                key={`${color}-home-${idx}`}
-                x={cell.col}
-                y={cell.row}
-                width="1"
-                height="1"
-                fill={LUXURY_SEAT_COLORS[color].main}
-                fillOpacity={0.78}
-                stroke={cellStroke}
-                strokeWidth="0.04"
-              />
-            ))
+            HOME_COLUMNS[color].slice(0, 5).map((cell, idx) => {
+              const viewCell = toView(cell);
+              return (
+                <rect
+                  key={`${color}-home-${idx}`}
+                  x={viewCell.col}
+                  y={viewCell.row}
+                  width="1"
+                  height="1"
+                  fill={LUXURY_SEAT_COLORS[color].main}
+                  fillOpacity={0.78}
+                  stroke={cellStroke}
+                  strokeWidth="0.04"
+                />
+              );
+            })
           )}
 
           {/* 4 Luxury Yards with Ivory Inner Cards, Subtle Curves & Recessed Sockets */}
-          {YARD_BOXES.map(({ color, x, y }) => {
+          {YARD_BOXES.map(({ color, x: origX, y: origY }) => {
+            const { x, y } = rotateSvgBox(origX, origY, 6, 6, 15, rotSteps);
             const seatPalette = LUXURY_SEAT_COLORS[color];
             const isActiveSeat = gameState.players.some((p) => p.color === color);
             const isTurnCorner =
@@ -235,29 +270,43 @@ export function LudoBoard({
                   strokeWidth="0.04"
                 />
 
-                {YARD_SPOTS[color].map((spot, i) => (
-                  <g key={i}>
-                    <circle
-                      cx={spot.col + 0.5}
-                      cy={spot.row + 0.5}
-                      r="0.55"
-                      fill="#1d263b"
-                      stroke={seatPalette.main}
-                      strokeOpacity="0.45"
-                      strokeWidth="0.07"
-                    />
-                  </g>
-                ))}
+                {YARD_SPOTS[color].map((spot, i) => {
+                  const viewSpot = toView(spot);
+                  return (
+                    <g key={i}>
+                      <circle
+                        cx={viewSpot.col + 0.5}
+                        cy={viewSpot.row + 0.5}
+                        r="0.55"
+                        fill="#1d263b"
+                        stroke={seatPalette.main}
+                        strokeOpacity="0.45"
+                        strokeWidth="0.07"
+                      />
+                    </g>
+                  );
+                })}
               </g>
             );
           })}
 
           {/* Center 3x3 Home Triangles + Circular Gold Star Medallion */}
           <g stroke="#1a1d17" strokeWidth="0.05">
-            <polygon points="6,6 7.5,7.5 6,9" fill={LUXURY_SEAT_COLORS.red.main} />
-            <polygon points="6,6 9,6 7.5,7.5" fill={LUXURY_SEAT_COLORS.green.main} />
-            <polygon points="9,6 9,9 7.5,7.5" fill={LUXURY_SEAT_COLORS.yellow.main} />
-            <polygon points="6,9 9,9 7.5,7.5" fill={LUXURY_SEAT_COLORS.blue.main} />
+            {CENTER_TRIANGLES.map(({ color, pts }) => {
+              const pointsAttr = pts
+                .map(([px, py]) => {
+                  const rp = rotateSvgPoint(px, py, 15, rotSteps);
+                  return `${rp.x},${rp.y}`;
+                })
+                .join(' ');
+              return (
+                <polygon
+                  key={color}
+                  points={pointsAttr}
+                  fill={LUXURY_SEAT_COLORS[color].main}
+                />
+              );
+            })}
           </g>
           <circle
             cx="7.5"
@@ -285,12 +334,12 @@ export function LudoBoard({
         </svg>
 
         {/* Capture Burst Effect */}
-        {captureEffect && (
+        {rotatedCapture && captureEffect && (
           <span
             key={captureEffect.key}
             style={{
-              left: `${((captureEffect.col + 0.5) / 15) * 100}%`,
-              top: `${((captureEffect.row + 0.5) / 15) * 100}%`,
+              left: `${((rotatedCapture.col + 0.5) / 15) * 100}%`,
+              top: `${((rotatedCapture.row + 0.5) / 15) * 100}%`,
               borderColor: COLOR_PALETTE[captureEffect.color].hex,
             }}
             className="animate-capture-ring pointer-events-none absolute z-35 h-8 w-8 rounded-full border-4 bg-[#f3d078]/35"
@@ -300,8 +349,9 @@ export function LudoBoard({
         {/* Glossy 3D Orb Pawn Layer */}
         <div className="pointer-events-none absolute inset-0">
           {allTokens.map(({ token, effectiveProgress, hopKey }) => {
-            const coord = getTokenCoord(token.color, token.id, effectiveProgress);
-            const key = `${coord.row.toFixed(2)},${coord.col.toFixed(2)}`;
+            const rawCoord = getTokenCoord(token.color, token.id, effectiveProgress);
+            const coord = toView(rawCoord);
+            const key = `${rawCoord.row.toFixed(2)},${rawCoord.col.toFixed(2)}`;
             const group = coordGroups.get(key) ?? [];
             const indexInGroup = group.findIndex(
               (g) => g.token.color === token.color && g.token.id === token.id

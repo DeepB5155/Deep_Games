@@ -1,0 +1,18 @@
+{
+  "name": "Deep Games — Ludo, Isto & Snakes Live",
+  "short_name": "Deep Games",
+  "description": "Play Ludo, Isto, and Snakes & Ladders online with friends on live video.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0b0d16",
+  "theme_color": "#0b0d16",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,14 +1,24 @@
 import {
   COLOR_PALETTE,
+  ISTO_FINISH_PROGRESS,
+  ISTO_SAFE_OUTER_INDICES,
+  getIstoOuterIndex,
   getIstoTokenCoord,
   type GameState,
   type PlayerColor,
   type TokenState,
 } from '@ludo/shared';
+import {
+  getIstoRotationSteps,
+  rotateArrowGlyph,
+  rotateCoord,
+  rotateSvgPoint,
+} from '../lib/perspective';
 
 interface IstoBoardProps {
   gameState: GameState;
   myColor: PlayerColor | null;
+  perspectiveColor?: PlayerColor | null;
   animatingToken: { color: PlayerColor; tokenId: number; progress: number; hopKey: number } | null;
   captureEffect: { row: number; col: number; color: PlayerColor; key: number } | null;
   homeEffect: { color: PlayerColor; key: number } | null;
@@ -36,14 +46,25 @@ const ENTRY_TURNS: { color: PlayerColor; row: number; col: number; arrow: string
   { color: 'green', row: 1, col: 0, arrow: '→' },
 ];
 
+const ISTO_CENTER_TRIANGLES: { color: PlayerColor; pts: [number, number][] }[] = [
+  { color: 'yellow', pts: [[2, 2], [3, 2], [2.5, 2.5]] },
+  { color: 'blue', pts: [[3, 2], [3, 3], [2.5, 2.5]] },
+  { color: 'red', pts: [[2, 3], [3, 3], [2.5, 2.5]] },
+  { color: 'green', pts: [[2, 2], [2, 3], [2.5, 2.5]] },
+];
+
 export function IstoBoard({
   gameState,
   myColor,
+  perspectiveColor,
   animatingToken,
   captureEffect,
   homeEffect,
   onMoveToken,
 }: IstoBoardProps) {
+  const rotSteps = getIstoRotationSteps(perspectiveColor ?? myColor ?? 'red');
+  const toView = (coord: { row: number; col: number }) => rotateCoord(coord, 5, rotSteps);
+
   const isMyTurn =
     gameState.phase === 'playing' &&
     myColor !== null &&
@@ -74,6 +95,27 @@ export function IstoBoard({
     coordGroups.set(key, group);
   }
 
+  // Detect Safe Pairs (2+ same-color stationary kukdi stacked on a non-X, non-home square)
+  const safePairSquares = new Map<string, { coord: { row: number; col: number }; colors: PlayerColor[] }>();
+  for (const [key, group] of coordGroups.entries()) {
+    const colorCounts = new Map<PlayerColor, number>();
+    for (const item of group) {
+      if (item.hopKey > 0) continue;
+      if (item.effectiveProgress <= 0 || item.effectiveProgress >= ISTO_FINISH_PROGRESS) continue;
+      const outerIdx = getIstoOuterIndex(item.token.color, item.effectiveProgress);
+      if (outerIdx !== null && ISTO_SAFE_OUTER_INDICES.has(outerIdx)) continue;
+      colorCounts.set(item.token.color, (colorCounts.get(item.token.color) ?? 0) + 1);
+    }
+    const safeColors = Array.from(colorCounts.entries())
+      .filter(([, count]) => count >= 2)
+      .map(([color]) => color);
+    if (safeColors.length > 0) {
+      const sample = group[0];
+      const rawCoord = getIstoTokenCoord(sample.token.color, sample.effectiveProgress);
+      safePairSquares.set(key, { coord: toView(rawCoord), colors: safeColors });
+    }
+  }
+
   const allCells: { row: number; col: number }[] = [];
   for (let row = 0; row < 5; row++) {
     for (let col = 0; col < 5; col++) {
@@ -84,6 +126,8 @@ export function IstoBoard({
   const cellBg = '#141a2b';
   const innerBg = '#1a2238';
   const cellStroke = '#2b3759';
+
+  const rotatedCapture = captureEffect ? toView(captureEffect) : null;
 
   return (
     <div
@@ -119,11 +163,18 @@ export function IstoBoard({
 
             if (isCenter) return null;
 
+            const vCell = toView({ row, col });
+            const baseArrowX =
+              startHouse?.row === 4 ? col + 0.84 : startHouse?.row === 0 ? col + 0.16 : col + 0.5;
+            const baseArrowY =
+              startHouse?.col === 4 ? row + 0.22 : startHouse?.col === 0 ? row + 0.84 : row + 0.22;
+            const arrowPos = rotateSvgPoint(baseArrowX, baseArrowY, 5, rotSteps);
+
             return (
               <g key={`${row}-${col}`}>
                 <rect
-                  x={col}
-                  y={row}
+                  x={vCell.col}
+                  y={vCell.row}
                   width="1"
                   height="1"
                   fill={
@@ -145,31 +196,30 @@ export function IstoBoard({
                     strokeOpacity={activeSeat ? 0.72 : 0.35}
                     strokeWidth="0.032"
                   >
-                    <line x1={col + 0.08} y1={row + 0.08} x2={col + 0.92} y2={row + 0.92} />
-                    <line x1={col + 0.92} y1={row + 0.08} x2={col + 0.08} y2={row + 0.92} />
+                    <line
+                      x1={vCell.col + 0.08}
+                      y1={vCell.row + 0.08}
+                      x2={vCell.col + 0.92}
+                      y2={vCell.row + 0.92}
+                    />
+                    <line
+                      x1={vCell.col + 0.92}
+                      y1={vCell.row + 0.08}
+                      x2={vCell.col + 0.08}
+                      y2={vCell.row + 0.92}
+                    />
                     <text
-                      x={
-                        startHouse.row === 4
-                          ? col + 0.84
-                          : startHouse.row === 0
-                            ? col + 0.16
-                            : col + 0.5
-                      }
-                      y={
-                        startHouse.col === 4
-                          ? row + 0.22
-                          : startHouse.col === 0
-                            ? row + 0.88
-                            : row + 0.22
-                      }
+                      x={arrowPos.x}
+                      y={arrowPos.y}
                       textAnchor="middle"
+                      dominantBaseline="central"
                       fontSize="0.2"
                       fontWeight="700"
                       fill="#f3d078"
                       stroke="none"
                       opacity="0.85"
                     >
-                      {startHouse.arrow}
+                      {rotateArrowGlyph(startHouse.arrow, rotSteps)}
                     </text>
                   </g>
                 )}
@@ -181,20 +231,20 @@ export function IstoBoard({
                   return (
                     <g>
                       <text
-                        x={col + 0.5}
-                        y={row + 0.58}
+                        x={vCell.col + 0.5}
+                        y={vCell.row + 0.58}
                         textAnchor="middle"
                         fontSize="0.25"
                         fontWeight="800"
                         fill={isUnlocked ? '#4cc38a' : SEAT_COLORS[entryTurn.color].main}
                         fillOpacity={entryPlayer ? (isUnlocked ? 0.95 : 0.35) : 0.2}
                       >
-                        {entryTurn.arrow}
+                        {rotateArrowGlyph(entryTurn.arrow, rotSteps)}
                       </text>
                       {entryPlayer && gameState.phase === 'playing' && (
                         <text
-                          x={col + 0.82}
-                          y={row + 0.23}
+                          x={vCell.col + 0.82}
+                          y={vCell.row + 0.23}
                           textAnchor="middle"
                           fontSize="0.17"
                         >
@@ -222,10 +272,22 @@ export function IstoBoard({
 
           {/* Center (2, 2) Home Square with 4 Seat Triangles + Crossed X Gold Finish Star */}
           <g stroke="#1a1d17" strokeWidth="0.025">
-            <polygon points="2,2 3,2 2.5,2.5" fill={SEAT_COLORS.yellow.main} fillOpacity="0.9" />
-            <polygon points="3,2 3,3 2.5,2.5" fill={SEAT_COLORS.blue.main} fillOpacity="0.9" />
-            <polygon points="2,3 3,3 2.5,2.5" fill={SEAT_COLORS.red.main} fillOpacity="0.9" />
-            <polygon points="2,2 2,3 2.5,2.5" fill={SEAT_COLORS.green.main} fillOpacity="0.9" />
+            {ISTO_CENTER_TRIANGLES.map(({ color, pts }) => {
+              const pointsAttr = pts
+                .map(([px, py]) => {
+                  const rp = rotateSvgPoint(px, py, 5, rotSteps);
+                  return `${rp.x},${rp.y}`;
+                })
+                .join(' ');
+              return (
+                <polygon
+                  key={color}
+                  points={pointsAttr}
+                  fill={SEAT_COLORS[color].main}
+                  fillOpacity="0.9"
+                />
+              );
+            })}
           </g>
           <rect
             x="2"
@@ -251,23 +313,46 @@ export function IstoBoard({
         </svg>
 
         {/* Capture Burst Effect */}
-        {captureEffect && (
+        {rotatedCapture && captureEffect && (
           <span
             key={captureEffect.key}
             style={{
-              left: `${((captureEffect.col + 0.5) / 5) * 100}%`,
-              top: `${((captureEffect.row + 0.5) / 5) * 100}%`,
+              left: `${((rotatedCapture.col + 0.5) / 5) * 100}%`,
+              top: `${((rotatedCapture.row + 0.5) / 5) * 100}%`,
               borderColor: COLOR_PALETTE[captureEffect.color].hex,
             }}
             className="animate-capture-ring pointer-events-none absolute z-35 h-12 w-12 rounded-full border-4 bg-[#f3d078]/35"
           />
         )}
 
+        {/* Safe Pair (Jodi) Shield Badges */}
+        {Array.from(safePairSquares.entries()).map(([key, { coord, colors }]) => (
+          <div
+            key={`pair-${key}`}
+            style={{
+              left: `${((coord.col + 0.88) / 5) * 100}%`,
+              top: `${((coord.row + 0.14) / 5) * 100}%`,
+            }}
+            title="Safe Pair (Jodi) — cannot be cut"
+            className="pointer-events-none absolute z-35 flex -translate-x-1/2 -translate-y-1/2 items-center gap-0.5 rounded-full border border-[#e3b34a]/75 bg-[#0b0d16]/90 px-1 py-0.5 shadow"
+          >
+            {colors.map((c) => (
+              <span
+                key={c}
+                style={{ backgroundColor: SEAT_COLORS[c].main }}
+                className="h-1.5 w-1.5 rounded-full"
+              />
+            ))}
+            <span className="text-[8px] leading-none font-extrabold text-[#f3d078]">🛡</span>
+          </div>
+        ))}
+
         {/* Glossy 3D Orb Pawns */}
         <div className="pointer-events-none absolute inset-0">
           {allTokens.map(({ token, effectiveProgress, hopKey }) => {
-            const coord = getIstoTokenCoord(token.color, effectiveProgress);
-            const key = `${coord.row.toFixed(2)},${coord.col.toFixed(2)}`;
+            const rawCoord = getIstoTokenCoord(token.color, effectiveProgress);
+            const coord = toView(rawCoord);
+            const key = `${rawCoord.row.toFixed(2)},${rawCoord.col.toFixed(2)}`;
             const group = coordGroups.get(key) ?? [];
             const indexInGroup = group.findIndex(
               (g) => g.token.color === token.color && g.token.id === token.id

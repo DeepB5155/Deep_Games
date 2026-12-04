@@ -315,6 +315,29 @@ export class RoomManager {
       this.io.to(state.roomCode).emit('room_updated', state);
     });
 
+    socket.on('select_color', ({ color }) => {
+      const ctx = this.getContext(socket);
+      if (!ctx) return;
+      const { record, player } = ctx;
+      const { state } = record;
+      if (state.phase !== 'lobby') return;
+
+      const allowed = MODE_COLORS[state.mode];
+      if (!allowed.includes(color)) return;
+      if (player.color === color) return;
+
+      if (state.players.some((p) => p.color === color)) {
+        socket.emit('error_toast', { message: 'That color seat is already taken.' });
+        return;
+      }
+
+      player.color = color;
+      player.tokens = createInitialTokens(color, state.variant, state.gameType);
+      this.sortPlayersBySeat(state);
+      state.lastActionText = `${player.name} chose ${color}.`;
+      this.io.to(state.roomCode).emit('room_updated', state);
+    });
+
     socket.on('start_game', () => {
       const ctx = this.getContext(socket);
       if (!ctx) return;
